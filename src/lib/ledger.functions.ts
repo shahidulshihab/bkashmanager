@@ -155,3 +155,39 @@ export const assignTransaction = createServerFn({ method: "POST" })
     if (error) throw new Error("Could not update this owner assignment. Please try again.");
     return { ok: true };
   });
+const importSchema = z.object({
+  entries: z.array(z.object({
+    type: z.enum(["received", "send_money", "cash_out", "payment", "mobile_recharge", "bill_payment"]),
+    amount: z.number().positive().max(1_000_000_000),
+    fee: z.number().min(0).max(100_000),
+    bkashBalance: z.number().min(0).max(1_000_000_000).nullable(),
+    trxId: z.string().trim().min(1).max(80),
+    rawPhoneNumber: z.string().max(40).nullable(),
+    transactionTime: z.string().datetime({ offset: true }),
+    reference: z.string().max(240).nullable(),
+  })).min(1).max(300),
+});
+
+/** Saves statement rows without owners; rows whose TrxID already exists are skipped. */
+export const importStatement = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input) => importSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const ids = data.entries.map((e) => e.trxId);
+    const { data: existing } = await context.supabase.from("transactions").select("trx_id").in("trx_id", ids);
+    const known = new Set((existing ?? []).map((r) => r.trx_id));
+    let added = 0;
+    let failed = 0;
+    for (const e of data.entries) {
+      if (known.has(e.trxId)) continue;
+      known.add(e.trxId);
+      const { error } = await context.supabase.rpc("create_bkash_transaction_with_allocations", ({
+        p_type: e.type, p_amount: e.amount, p_fee: e.fee, p_bkash_balance: e.bkashBalance, p_trx_id: e.trxId,
+        p_raw_phone_number: e.rawPhoneNumber, p_actual_owner_phone: null, p_transaction_time: e.transactionTime,
+        p_reference: e.reference, p_note: "Imported from statement", p_raw_input_text: null, p_receipt_image_path: null,
+        p_status: "settled", p_allocations: [],
+      }) as never);
+      if (error) failed++; else added++;
+    }
+    return { added, skipped: data.entries.length - added - failed, failed };
+  });
