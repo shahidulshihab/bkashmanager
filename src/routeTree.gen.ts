@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiReceiptOcrRouteImport } from './routes/api/receipt-ocr'
+import { Route as ApiStatementOcrRouteImport } from './routes/api/statement-ocr'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -22,31 +23,40 @@ const ApiReceiptOcrRoute = ApiReceiptOcrRouteImport.update({
   path: '/api/receipt-ocr',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiStatementOcrRoute = ApiStatementOcrRouteImport.update({
+  id: '/api/statement-ocr',
+  path: '/api/statement-ocr',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/receipt-ocr': typeof ApiReceiptOcrRoute
+  '/api/statement-ocr': typeof ApiStatementOcrRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/receipt-ocr': typeof ApiReceiptOcrRoute
+  '/api/statement-ocr': typeof ApiStatementOcrRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/receipt-ocr': typeof ApiReceiptOcrRoute
+  '/api/statement-ocr': typeof ApiStatementOcrRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/receipt-ocr'
+  fullPaths: '/' | '/api/receipt-ocr' | '/api/statement-ocr'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/receipt-ocr'
-  id: '__root__' | '/' | '/api/receipt-ocr'
+  to: '/' | '/api/receipt-ocr' | '/api/statement-ocr'
+  id: '__root__' | '/' | '/api/receipt-ocr' | '/api/statement-ocr'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiReceiptOcrRoute: typeof ApiReceiptOcrRoute
+  ApiStatementOcrRoute: typeof ApiStatementOcrRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +75,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiReceiptOcrRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/statement-ocr': {
+      id: '/api/statement-ocr'
+      path: '/api/statement-ocr'
+      fullPath: '/api/statement-ocr'
+      preLoaderRoute: typeof ApiStatementOcrRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiReceiptOcrRoute: ApiReceiptOcrRoute,
+  ApiStatementOcrRoute: ApiStatementOcrRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
