@@ -84,7 +84,7 @@ export const Route = createFileRoute("/api/statement-ocr")({
           const result = streamText({
             model: openai.responses("openai/gpt-6-astra"),
             instructions:
-              "Read a bKash account statement (table with Date & Time, Transaction Type, Transaction Details, Out, In, Charge/Fee, Balance). Return every visible row in order. Dates are day-month-year like 02-Jun-26 12:29:43 AM in Bangladesh time; output transactionTime as ISO 8601 with +06:00 offset. typeText is the Transaction Type exactly. details is the full Transaction Details text. trxId is the value after TRX ID. out/in/fee/balance are plain numbers without commas; null when the cell is empty. Do not guess values that are not visible.",
+              "Read a bKash account statement (table with Date & Time, Transaction Type, Transaction Details, Out, In, Charge/Fee, Balance). Return every visible row in order. Dates are day-month-year like 02-Jun-26 12:29:43 AM in Bangladesh time; output transactionTime as ISO 8601 with +06:00 offset (convert 12-hour time carefully: 12:xx AM is 00:xx, 12:xx PM is 12:xx). typeText is the Transaction Type exactly. details is the full Transaction Details text. trxId is the value after TRX ID. out/in/fee/balance are plain numbers without commas; null when the cell is empty. Do not guess values that are not visible.",
             messages: [
               {
                 role: "user",
