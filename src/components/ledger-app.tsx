@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { StatementImport } from "@/components/statement-import";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { addClient, assignTransaction, createTransaction, getLedger } from "@/lib/ledger.functions";
@@ -60,7 +61,7 @@ type ReceiptDraft = {
 type SessionUser = { id: string; email?: string | undefined };
 type LedgerData = { clients: ClientRow[]; transactions: TransactionRow[]; allocations: AllocationRow[] };
 type Screen = "home" | "capture" | "clients" | "history";
-type CaptureMode = "sms" | "photo";
+type CaptureMode = "sms" | "photo" | "statement";
 
 const EMPTY_LEDGER: LedgerData = { clients: [], transactions: [], allocations: [] };
 const EMPTY_OWNER = "__unassigned";
@@ -696,11 +697,12 @@ export function LedgerApp() {
 
         {screen === "capture" && <section className="mx-auto max-w-3xl">
           <div className="mb-5 flex items-start gap-3"><Button type="button" variant="ghost" size="icon" aria-label="Back to home" onClick={() => setScreen("home")} className="mt-0.5 size-11 shrink-0"><ArrowLeft className="size-5" /></Button><div className="min-w-0"><p className="text-xs font-semibold uppercase text-primary">ADD TO LEDGER</p><h1 className="mt-1 text-2xl font-bold">Capture transaction</h1><p className="mt-1 text-sm text-muted-foreground">Read a bKash SMS or receipt, then review before saving.</p></div></div>
-          <div className="capture-tabs mb-5 grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
+          <div className="capture-tabs mb-5 grid grid-cols-3 gap-2 rounded-lg bg-muted p-1">
             <Button type="button" variant={captureMode === "sms" ? "default" : "ghost"} onClick={() => { setCaptureMode("sms"); setFormError(""); }} className="h-11"><Clipboard className="size-4" />SMS</Button>
             <Button type="button" variant={captureMode === "photo" ? "default" : "ghost"} onClick={() => { setCaptureMode("photo"); setFormError(""); }} className="h-11"><Camera className="size-4" />Screenshot</Button>
+            <Button type="button" variant={captureMode === "statement" ? "default" : "ghost"} onClick={() => { setCaptureMode("statement"); setFormError(""); }} className="h-11"><FileText className="size-4" />Statement</Button>
           </div>
-          {captureMode === "sms" ? <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+          {captureMode === "statement" ? <StatementImport knownTrxIds={new Set(ledger.transactions.map((row) => row.trx_id))} onImported={() => { void refreshLedger(); setScreen("home"); }} /> : captureMode === "sms" ? <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3"><div><p className="font-semibold">Paste bKash SMS</p><p className="mt-1 text-xs text-muted-foreground">We’ll fill in the details we recognize.</p></div><Button type="button" variant="outline" onClick={() => void handlePaste()} className="h-11 shrink-0"><Clipboard className="size-4" />Paste SMS</Button></div>
             <Textarea aria-label="bKash SMS message" value={sms} onChange={(event) => setSms(event.target.value)} placeholder="Paste the full bKash message here…" className="min-h-28 bg-background" />
             <Button type="button" variant="secondary" onClick={parseCurrentSms} disabled={!sms.trim()} className="h-11 w-full"><Sparkles className="size-4" />Read message</Button>
