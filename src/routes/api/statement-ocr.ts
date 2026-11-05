@@ -77,7 +77,8 @@ export const Route = createFileRoute("/api/statement-ocr")({
           headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
           fetch: runIdFetch.fetch,
         });
-        const dataUrl = `data:${file.type};base64,${toBase64(new Uint8Array(await file.arrayBuffer()))}`;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const dataUrl = `data:${file.type};base64,${toBase64(bytes)}`;
 
         try {
           const result = streamText({
@@ -90,7 +91,7 @@ export const Route = createFileRoute("/api/statement-ocr")({
                 content: [
                   { type: "text", text: "Extract all statement rows." },
                   file.type === "application/pdf"
-                    ? { type: "file", data: dataUrl, mediaType: "application/pdf" }
+                    ? { type: "file", data: bytes, mediaType: "application/pdf", filename: file.name || "statement.pdf" }
                     : { type: "image", image: new URL(dataUrl) },
                 ],
               },
@@ -113,7 +114,8 @@ export const Route = createFileRoute("/api/statement-ocr")({
           const candidate = error as { statusCode?: number; status?: number; message?: string };
           const status = candidate.statusCode ?? candidate.status ?? 500;
           const safeStatus = [400, 401, 402, 403, 404, 429].includes(status) || status >= 500 ? status : 500;
-          const safeMessage = typeof candidate.message === "string" ? candidate.message : "Receipt reading failed. Please enter the details manually.";
+          console.error(error);
+          const safeMessage = status === 400 ? "This file could not be read. Try a clear screenshot or a different PDF." : "Statement reading failed. Please try again.";
           return Response.json({ error: safeMessage }, { status: safeStatus });
         }
       },
