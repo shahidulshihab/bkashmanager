@@ -37,7 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { addClient, assignTransaction, createTransaction, getLedger } from "@/lib/ledger.functions";
-import { isDuplicateTransactionError, parseBkashSms, parseMoney, type LedgerTransactionType } from "@/lib/ledger-parser";
+import { nextBalance, isDuplicateTransactionError, parseBkashSms, parseMoney, type LedgerTransactionType } from "@/lib/ledger-parser";
 import type { Tables } from "@/integrations/supabase/types";
 
 type ClientRow = Tables<"clients">;
@@ -57,7 +57,7 @@ type ReceiptDraft = {
   reference: string | null;
   rawText: string | null;
 };
-type SessionUser = { id: string; email?: string };
+type SessionUser = { id: string; email?: string | undefined };
 type LedgerData = { clients: ClientRow[]; transactions: TransactionRow[]; allocations: AllocationRow[] };
 type Screen = "home" | "capture" | "clients" | "history";
 type CaptureMode = "sms" | "photo";
@@ -79,6 +79,8 @@ const typeLabel: Record<LedgerTransactionType, string> = {
   send_money: "Send Money",
   cash_out: "Cash Out",
   payment: "Payment",
+  mobile_recharge: "Mobile Recharge",
+  bill_payment: "Pay Bill",
 };
 const isInflow = (type: LedgerTransactionType) => type === "received";
 const asLabel = (value: unknown) => (typeof value === "string" ? value : "");
@@ -224,15 +226,18 @@ export function LedgerApp() {
       ledger.allocations.some((allocation) => allocation.transaction_id === transaction.id && allocation.client_id === clientId),
     );
   const accountBalance = useMemo(() => {
-    const latestWithBalance = [...ledger.transactions]
-      .sort((a, b) => new Date(b.transaction_time).getTime() - new Date(a.transaction_time).getTime())
-      .find((transaction) => transaction.bkash_balance !== null);
-    if (latestWithBalance) return Number(latestWithBalance.bkash_balance);
-    return ledger.transactions.reduce(
-      (total, transaction) => total + transactionSign(transaction) * Number(transaction.amount) - Number(transaction.fee),
-      0,
-    );
+    const ordered = [...ledger.transactions].sort((a, b) => new Date(a.transaction_time).getTime() - new Date(b.transaction_time).getTime());
+    let balance = 0;
+    for (const t of ordered) {
+      balance = t.bkash_balance !== null ? Number(t.bkash_balance) : nextBalance(balance, t.type, Number(t.amount), Number(t.fee));
+    }
+    return balance;
   }, [ledger.transactions]);
+  const autoBalance = useMemo(() => {
+    const a = parseMoney(amount);
+    if (a === null || a <= 0) return null;
+    return nextBalance(accountBalance, type, a, parseMoney(fee) ?? 0);
+  }, [accountBalance, amount, fee, type]);
   const holdings = ledger.clients.reduce((total, client) => total + clientBalance(client.id), 0);
   const personalBalance = accountBalance - holdings;
   const unassigned = ledger.transactions.filter(
@@ -281,7 +286,7 @@ export function LedgerApp() {
     setTransactionTime(parsed.transactionTime ? parsed.transactionTime.slice(0, 16) : "");
     setReference(parsed.reference ?? "");
     if (parsed.amount !== null && ledger.clients.length === 1) {
-      setSplits([newSplit(ledger.clients[0].id, String(parsed.amount))]);
+      setSplits([newSplit(ledger.clients[0]?.id ?? "", String(parsed.amount))]);
     } else {
       setSplits([]);
     }
@@ -422,7 +427,7 @@ export function LedgerApp() {
           type,
           amount: parsedAmount,
           fee: parseMoney(fee) ?? 0,
-          bkashBalance: bkashBalance.trim() ? parseMoney(bkashBalance) : null,
+          bkashBalance: bkashBalance.trim() ? parseMoney(bkashBalance) : autoBalance,
           trxId: trxId.trim(),
           rawPhoneNumber: rawPhone.trim() || null,
           actualOwnerPhone: actualOwnerPhone.trim() || null,
@@ -591,8 +596,8 @@ export function LedgerApp() {
 
       <div className="space-y-2">
         <Label>Transaction type</Label>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {(["received", "send_money", "cash_out", "payment"] as const).map((item) => (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {(["received", "send_money", "cash_out", "payment", "mobile_recharge", "bill_payment"] as const).map((item) => (
             <Button key={item} type="button" variant={type === item ? "secondary" : "outline"} onClick={() => setType(item)} className={`h-12 whitespace-normal text-center text-xs ${type === item ? "border-primary/30 ring-1 ring-primary/25" : ""}`}>{typeLabel[item]}</Button>
           ))}
         </div>
@@ -608,7 +613,7 @@ export function LedgerApp() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-2"><Label htmlFor="counterparty">bKash phone</Label><Input id="counterparty" inputMode="tel" value={rawPhone} onChange={(event) => setRawPhone(event.target.value)} placeholder="Sender or receiver" className="h-12 bg-card" /></div>
-        <div className="space-y-2"><Label htmlFor="balance">New bKash balance</Label><Input id="balance" inputMode="decimal" type="number" min="0" step="0.01" value={bkashBalance} onChange={(event) => setBkashBalance(event.target.value)} placeholder="Optional" className="h-12 bg-card" /></div>
+        <div className="space-y-2"><Label htmlFor="balance">New bKash balance</Label><Input id="balance" inputMode="decimal" type="number" min="0" step="0.01" value={bkashBalance} onChange={(event) => setBkashBalance(event.target.value)} placeholder={autoBalance !== null ? `Auto: ${autoBalance.toFixed(2)}` : "Auto-calculated"} className="h-12 bg-card" />{autoBalance !== null && !bkashBalance.trim() && <p className="text-xs text-muted-foreground">Will save as {money(autoBalance)} (current {money(accountBalance)})</p>}</div>
       </div>
 
       <div className="space-y-2">
@@ -693,7 +698,7 @@ export function LedgerApp() {
           <div className="mb-5 flex items-start gap-3"><Button type="button" variant="ghost" size="icon" aria-label="Back to home" onClick={() => setScreen("home")} className="mt-0.5 size-11 shrink-0"><ArrowLeft className="size-5" /></Button><div className="min-w-0"><p className="text-xs font-semibold uppercase text-primary">ADD TO LEDGER</p><h1 className="mt-1 text-2xl font-bold">Capture transaction</h1><p className="mt-1 text-sm text-muted-foreground">Read a bKash SMS or receipt, then review before saving.</p></div></div>
           <div className="capture-tabs mb-5 grid grid-cols-2 gap-2 rounded-lg bg-muted p-1">
             <Button type="button" variant={captureMode === "sms" ? "default" : "ghost"} onClick={() => { setCaptureMode("sms"); setFormError(""); }} className="h-11"><Clipboard className="size-4" />SMS</Button>
-            <Button type="button" variant={captureMode === "photo" ? "default" : "ghost"} onClick={() => { setCaptureMode("photo"); setFormError(""); }} className="h-11"><Camera className="size-4" />Receipt photo</Button>
+            <Button type="button" variant={captureMode === "photo" ? "default" : "ghost"} onClick={() => { setCaptureMode("photo"); setFormError(""); }} className="h-11"><Camera className="size-4" />Screenshot</Button>
           </div>
           {captureMode === "sms" ? <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div className="flex items-center justify-between gap-3"><div><p className="font-semibold">Paste bKash SMS</p><p className="mt-1 text-xs text-muted-foreground">We’ll fill in the details we recognize.</p></div><Button type="button" variant="outline" onClick={() => void handlePaste()} className="h-11 shrink-0"><Clipboard className="size-4" />Paste SMS</Button></div>
@@ -701,10 +706,13 @@ export function LedgerApp() {
             <Button type="button" variant="secondary" onClick={parseCurrentSms} disabled={!sms.trim()} className="h-11 w-full"><Sparkles className="size-4" />Read message</Button>
           </div> : <div className="mb-6 space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
             <div><p className="font-semibold">Read a receipt photo</p><p className="mt-1 text-xs text-muted-foreground">English and Bengali confirmation screens are supported.</p></div>
-            <label className="receipt-drop flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-background px-4 py-5 text-center">
-              {receiptPreview ? <img src={receiptPreview} alt="Selected bKash receipt preview" className="max-h-52 max-w-full rounded-md object-contain" /> : <><span className="grid size-11 place-items-center rounded-full bg-secondary text-primary"><Camera className="size-5" /></span><span className="font-medium">Take a photo or choose an image</span><span className="text-xs text-muted-foreground">JPG, PNG, or WebP · up to 10 MB</span></>}
-              <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => { setReceiptFile(event.target.files?.[0] ?? null); setFormError(""); }} className="sr-only" aria-label="Choose bKash receipt image" />
-            </label>
+            <div className="receipt-drop flex min-h-36 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-input bg-background px-4 py-5 text-center">
+              {receiptPreview ? <img src={receiptPreview} alt="Selected bKash receipt preview" className="max-h-52 max-w-full rounded-md object-contain" /> : <><span className="font-medium">Upload a screenshot or take a photo</span><span className="text-xs text-muted-foreground">JPG, PNG, or WebP · up to 10 MB</span></>}
+              <div className="grid w-full grid-cols-2 gap-2">
+                <label className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground"><FileText className="size-4" />Upload screenshot<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { setReceiptFile(event.target.files?.[0] ?? null); setFormError(""); event.target.value = ""; }} className="sr-only" aria-label="Upload bKash screenshot" /></label>
+                <label className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-md border border-input bg-card px-3 text-sm font-medium"><Camera className="size-4" />Take photo<input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => { setReceiptFile(event.target.files?.[0] ?? null); setFormError(""); event.target.value = ""; }} className="sr-only" aria-label="Take bKash receipt photo" /></label>
+              </div>
+            </div>
             {receiptFile && <div className="flex min-h-11 items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{receiptFile.name}</span><Button type="button" variant="ghost" size="icon" aria-label="Remove image" onClick={() => setReceiptFile(null)} className="size-10 shrink-0"><X className="size-4" /></Button></div>}
             <Button type="button" variant="secondary" onClick={() => void readReceipt()} disabled={!receiptFile || ocrBusy} className="h-11 w-full">{ocrBusy ? <><LoaderCircle className="size-4 animate-spin" />Reading receipt…</> : <><Sparkles className="size-4" />Read receipt</>}</Button>
           </div>}
@@ -738,7 +746,7 @@ export function LedgerApp() {
           <div className="mt-5 space-y-3">
             {unassignedOnly && <div className="flex min-h-12 items-center justify-between gap-3 rounded-lg bg-warning-soft px-3 text-sm"><span className="font-medium">Showing unassigned transactions</span><Button type="button" variant="ghost" onClick={() => setUnassignedOnly(false)} className="min-h-10 text-primary">Show all</Button></div>}
             <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search transactions" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search TrxID, phone or owner" className="h-12 bg-card pl-10" /></div>
-            <div className="grid grid-cols-2 gap-2"><Select value={typeFilter} onValueChange={setTypeFilter}><SelectTrigger aria-label="Filter by transaction type" className="h-11 bg-card"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All types</SelectItem><SelectItem value="received">Received</SelectItem><SelectItem value="send_money">Send Money</SelectItem><SelectItem value="cash_out">Cash Out</SelectItem><SelectItem value="payment">Payment</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger aria-label="Filter by status" className="h-11 bg-card"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="settled">Settled</SelectItem><SelectItem value="pending_return">Pending return</SelectItem><SelectItem value="disputed">Disputed</SelectItem></SelectContent></Select></div>
+            <div className="grid grid-cols-2 gap-2"><Select value={typeFilter} onValueChange={setTypeFilter}><SelectTrigger aria-label="Filter by transaction type" className="h-11 bg-card"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All types</SelectItem><SelectItem value="received">Received</SelectItem><SelectItem value="send_money">Send Money</SelectItem><SelectItem value="cash_out">Cash Out</SelectItem><SelectItem value="payment">Payment</SelectItem><SelectItem value="mobile_recharge">Mobile Recharge</SelectItem><SelectItem value="bill_payment">Pay Bill</SelectItem></SelectContent></Select><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger aria-label="Filter by status" className="h-11 bg-card"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="settled">Settled</SelectItem><SelectItem value="pending_return">Pending return</SelectItem><SelectItem value="disputed">Disputed</SelectItem></SelectContent></Select></div>
           </div>
           <div className="mt-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
             {filteredTransactions.length === 0 && <div className="px-5 py-12 text-center text-sm text-muted-foreground">No transactions match these filters.</div>}
@@ -780,7 +788,7 @@ function TransactionRowView({ transaction, ownerNames, onAssign }: { transaction
   );
 }
 
-function ClientStatement({ client, transactions, allocations, balance }: { client?: ClientRow; transactions: TransactionRow[]; allocations: AllocationRow[]; balance: number }) {
+function ClientStatement({ client, transactions, allocations, balance }: { client?: ClientRow | undefined; transactions: TransactionRow[]; allocations: AllocationRow[]; balance: number }) {
   const [copied, setCopied] = useState(false);
   if (!client) return null;
   const copyStatement = async () => {

@@ -7,7 +7,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createLovableAiGatewayRunIdFetch, getLovableAiGatewayRunId } from "@/lib/ai/run-id.server";
 
 const receiptSchema = z.object({
-  type: z.enum(["received", "send_money", "cash_out", "payment"]).nullable(),
+  type: z.enum(["received", "send_money", "cash_out", "payment", "mobile_recharge", "bill_payment"]).nullable(),
   amount: z.number().nonnegative().nullable(),
   fee: z.number().nonnegative().nullable(),
   bkashBalance: z.number().nonnegative().nullable(),
@@ -85,7 +85,7 @@ export const Route = createFileRoute("/api/receipt-ocr")({
           const result = streamText({
             model: openai.responses("openai/gpt-6-astra"),
             instructions:
-              "Read a bKash transaction confirmation screenshot. It may use Bengali or English. Extract only clearly visible data. Do not guess missing values. The screenshot is a Send Money screen when it says সেন্ড মানি. For that screen, the recipient shown near the top is the counterparty (rawPhoneNumber), and the masked প্রেরক field is senderPhone. Read সর্বমোট as the transaction amount. Preserve the date and time text as shown in rawText. Convert a date to ISO transactionTime only when the date and time are clear; Bangladesh receipt dates are day/month/year. All fields must be present in the requested schema; return null when a field is absent or ambiguous.",
+              "Read a bKash transaction confirmation screenshot. It may use Bengali or English. Extract only clearly visible data. Do not guess missing values. The screenshot is a Send Money screen when it says সেন্ড মানি. For that screen, the recipient shown near the top is the counterparty (rawPhoneNumber), and the masked প্রেরক field is senderPhone. Read সর্বমোট as the transaction amount. Mobile Recharge / মোবাইল রিচার্জ is mobile_recharge; Pay Bill / পে বিল is bill_payment. Read the new balance (ব্যালেন্স / Balance / New Balance) into bkashBalance when shown. Preserve the date and time text as shown in rawText. Convert a date to ISO transactionTime only when the date and time are clear; Bangladesh receipt dates are day/month/year. All fields must be present in the requested schema; return null when a field is absent or ambiguous.",
             messages: [
               {
                 role: "user",

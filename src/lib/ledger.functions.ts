@@ -10,7 +10,7 @@ const allocationSchema = z.object({
 });
 
 const transactionSchema = z.object({
-  type: z.enum(["received", "send_money", "cash_out", "payment"]),
+  type: z.enum(["received", "send_money", "cash_out", "payment", "mobile_recharge", "bill_payment"]),
   amount: z.number().positive().max(1_000_000_000),
   fee: z.number().min(0).max(100_000),
   bkashBalance: z.number().min(0).max(1_000_000_000).nullable(),
@@ -102,7 +102,7 @@ export const createTransaction = createServerFn({ method: "POST" })
       throw new Error(`TRX_DUPLICATE|${recordedAt}|${ownerName}`);
     }
 
-    const { data: transactionId, error } = await context.supabase.rpc("create_bkash_transaction_with_allocations", {
+    const { data: transactionId, error } = await context.supabase.rpc("create_bkash_transaction_with_allocations", ({
       p_type: data.type,
       p_amount: data.amount,
       p_fee: data.fee,
@@ -121,7 +121,7 @@ export const createTransaction = createServerFn({ method: "POST" })
         is_personal: item.isPersonal,
         amount: item.amount,
       })),
-    });
+    }) as never);
     if (error || !transactionId) {
       if (error?.code === "23505") throw new Error(`TRX_DUPLICATE|Unknown date|Unassigned`);
       throw new Error("Could not save this transaction. Check the details and try again.");
@@ -142,7 +142,7 @@ export const assignTransaction = createServerFn({ method: "POST" })
     if (data.allocations.reduce((total, item) => total + item.amount, 0) > transaction.amount + 0.001) {
       throw new Error("Owner allocations cannot be greater than the transaction amount.");
     }
-    const { error } = await context.supabase.rpc("assign_bkash_transaction_allocations", {
+    const { error } = await context.supabase.rpc("assign_bkash_transaction_allocations", ({
       p_transaction_id: data.transactionId,
       p_allocations: data.allocations.map((item) => ({
         client_id: item.clientId,
@@ -151,7 +151,7 @@ export const assignTransaction = createServerFn({ method: "POST" })
       })),
       p_actual_owner_phone: data.actualOwnerPhone,
       p_note: data.note,
-    });
+    }) as never);
     if (error) throw new Error("Could not update this owner assignment. Please try again.");
     return { ok: true };
   });

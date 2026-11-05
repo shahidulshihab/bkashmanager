@@ -196,7 +196,13 @@ export type Database = {
     }
     Enums: {
       bkash_transaction_status: "settled" | "pending_return" | "disputed"
-      bkash_transaction_type: "received" | "send_money" | "cash_out" | "payment"
+      bkash_transaction_type:
+        | "received"
+        | "send_money"
+        | "cash_out"
+        | "payment"
+        | "mobile_recharge"
+        | "bill_payment"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -325,7 +331,14 @@ export const Constants = {
   public: {
     Enums: {
       bkash_transaction_status: ["settled", "pending_return", "disputed"],
-      bkash_transaction_type: ["received", "send_money", "cash_out", "payment"],
+      bkash_transaction_type: [
+        "received",
+        "send_money",
+        "cash_out",
+        "payment",
+        "mobile_recharge",
+        "bill_payment",
+      ],
     },
   },
 } as const
