@@ -37,7 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { addClient, assignTransaction, createTransaction, getLedger } from "@/lib/ledger.functions";
-import { balanceDelta, nextBalance, isDuplicateTransactionError, parseBkashSms, parseMoney, type LedgerTransactionType } from "@/lib/ledger-parser";
+import { nextBalance, isDuplicateTransactionError, parseBkashSms, parseMoney, type LedgerTransactionType } from "@/lib/ledger-parser";
 import type { Tables } from "@/integrations/supabase/types";
 
 type ClientRow = Tables<"clients">;

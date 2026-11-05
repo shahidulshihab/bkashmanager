@@ -36,3 +36,19 @@ describe("bKash SMS parser", () => {
     expect(isDuplicateTransactionError("network unavailable")).toBe(false);
   });
 });
+import { nextBalance } from "@/lib/ledger-parser";
+
+describe("auto balance", () => {
+  it("adds received money minus fee and subtracts every outflow plus fee", () => {
+    expect(nextBalance(1000, "received", 500, 0)).toBe(1500);
+    expect(nextBalance(1000, "send_money", 200, 5)).toBe(795);
+    expect(nextBalance(1000, "mobile_recharge", 50, 0)).toBe(950);
+    expect(nextBalance(1000, "bill_payment", 300, 0)).toBe(700);
+    expect(nextBalance(1000, "cash_out", 1000, 18.5)).toBe(-18.5);
+  });
+
+  it("detects recharge and bill pay messages", () => {
+    expect(parseBkashSms("Mobile Recharge Tk 50 to 01711111111 successful. Balance Tk 950. TrxID RC1")?.type).toBe("mobile_recharge");
+    expect(parseBkashSms("Bill payment Tk 300 for DESCO. Balance Tk 700. TrxID BP1")?.type).toBe("bill_payment");
+  });
+});
