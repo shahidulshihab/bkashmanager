@@ -76,6 +76,7 @@ export function parseBkashSms(rawText: string): ParsedBkashSms | null {
   if (!type) return null;
 
   const amount =
+    matchNumber(text, /([\d,]+(?:\.\d{1,2})?)\s*টাকা\s+(?:পেয়েছেন|পেয়েছেন|পাঠিয়েছেন|পাঠিয়েছেন)/) ??
     matchNumber(text, /(?:you\s+have\s+received\s+tk\.?|you\s+have\s+sent\s+tk\.?|cash\s*out\s+tk\.?|cash\s*in\s+tk\.?|(?:সর্বমোট|পরিমাণ|টাকা)\s*[:：]?\s*(?:৳\s*)?|(?:received|paid|payment)\s+(?:tk\.?\s*)?|(?:টাকা\s+পেয়েছেন|টাকা\s+পেয়েছেন)\s*(?:৳\s*)?)([\d,]+(?:\.\d{1,2})?)/i) ??
     matchNumber(text, /(?:tk\.?|৳)\s*([\d,]+(?:\.\d{1,2})?)/i);
   const fee = matchNumber(text, /(?:fee|চার্জ)\s*(?:tk\.?|৳)?\s*([\d,]+(?:\.\d{1,2})?)/i) ?? 0;
