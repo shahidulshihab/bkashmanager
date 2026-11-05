@@ -57,7 +57,7 @@ type ReceiptDraft = {
   reference: string | null;
   rawText: string | null;
 };
-type SessionUser = { id: string; email?: string };
+type SessionUser = { id: string; email?: string | undefined };
 type LedgerData = { clients: ClientRow[]; transactions: TransactionRow[]; allocations: AllocationRow[] };
 type Screen = "home" | "capture" | "clients" | "history";
 type CaptureMode = "sms" | "photo";
@@ -286,7 +286,7 @@ export function LedgerApp() {
     setTransactionTime(parsed.transactionTime ? parsed.transactionTime.slice(0, 16) : "");
     setReference(parsed.reference ?? "");
     if (parsed.amount !== null && ledger.clients.length === 1) {
-      setSplits([newSplit(ledger.clients[0].id, String(parsed.amount))]);
+      setSplits([newSplit(ledger.clients[0]?.id ?? "", String(parsed.amount))]);
     } else {
       setSplits([]);
     }
@@ -788,7 +788,7 @@ function TransactionRowView({ transaction, ownerNames, onAssign }: { transaction
   );
 }
 
-function ClientStatement({ client, transactions, allocations, balance }: { client?: ClientRow; transactions: TransactionRow[]; allocations: AllocationRow[]; balance: number }) {
+function ClientStatement({ client, transactions, allocations, balance }: { client?: ClientRow | undefined; transactions: TransactionRow[]; allocations: AllocationRow[]; balance: number }) {
   const [copied, setCopied] = useState(false);
   if (!client) return null;
   const copyStatement = async () => {
