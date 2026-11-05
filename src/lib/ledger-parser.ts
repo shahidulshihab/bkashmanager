@@ -1,4 +1,14 @@
-export type LedgerTransactionType = "received" | "send_money" | "cash_out" | "payment";
+export type LedgerTransactionType = "received" | "send_money" | "cash_out" | "payment" | "mobile_recharge" | "bill_payment";
+
+/** Signed balance change: inflow adds amount, everything else subtracts amount + fee. */
+export function balanceDelta(type: LedgerTransactionType, amount: number, fee: number): number {
+  return type === "received" ? amount - fee : -(amount + fee);
+}
+
+/** Next balance after a transaction, rounded to paisa. */
+export function nextBalance(previous: number, type: LedgerTransactionType, amount: number, fee: number): number {
+  return Math.round((previous + balanceDelta(type, amount, fee)) * 100) / 100;
+}
 
 export type ParsedBkashSms = {
   type: LedgerTransactionType;
@@ -57,7 +67,9 @@ export function parseBkashSms(rawText: string): ParsedBkashSms | null {
   if (!text.trim()) return null;
 
   let type: LedgerTransactionType | null = null;
-  if (/cash\s*out|ক্যাশ\s*আউট/i.test(text)) type = "cash_out";
+  if (/recharge|top\s*-?\s*up|রিচার্জ/i.test(text)) type = "mobile_recharge";
+  else if (/bill\s*pay|pay\s*bill|বিল/i.test(text)) type = "bill_payment";
+  else if (/cash\s*out|ক্যাশ\s*আউট/i.test(text)) type = "cash_out";
   else if (/you\s+have\s+sent|send\s*money|সেন্ড\s*মানি/i.test(text)) type = "send_money";
   else if (/you\s+have\s+received|cash\s*in|ক্যাশ\s*ইন|received|পেয়েছেন|পেয়েছেন/i.test(text)) type = "received";
   else if (/payment|পেমেন্ট/i.test(text)) type = "payment";

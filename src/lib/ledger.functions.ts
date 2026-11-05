@@ -10,7 +10,7 @@ const allocationSchema = z.object({
 });
 
 const transactionSchema = z.object({
-  type: z.enum(["received", "send_money", "cash_out", "payment"]),
+  type: z.enum(["received", "send_money", "cash_out", "payment", "mobile_recharge", "bill_payment"]),
   amount: z.number().positive().max(1_000_000_000),
   fee: z.number().min(0).max(100_000),
   bkashBalance: z.number().min(0).max(1_000_000_000).nullable(),
