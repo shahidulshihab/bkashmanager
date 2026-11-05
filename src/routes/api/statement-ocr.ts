@@ -113,7 +113,7 @@ export const Route = createFileRoute("/api/statement-ocr")({
         } catch (error) {
           const candidate = error as { statusCode?: number; status?: number; message?: string };
           const status = candidate.statusCode ?? candidate.status ?? 500;
-          const safeStatus = [400, 401, 402, 403, 404, 429].includes(status) || status >= 500 ? status : 500;
+          const safeStatus = [401, 402, 429].includes(status) ? status : 422;
           console.error(error);
           const safeMessage = status === 400 ? "This file could not be read. Try a clear screenshot or a different PDF." : "Statement reading failed. Please try again.";
           return Response.json({ error: safeMessage }, { status: safeStatus });
