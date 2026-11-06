@@ -30,4 +30,5 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Application architecture
+- Keep home-screen installation manifest-only with a single browser-event InstallApp control; no app-shell service worker or cache is needed for installation, avoiding stale preview content.
 - Keep custodial transaction data in Lovable Cloud, scoped by authenticated owner and RLS; keep third-party money owners as client records rather than account profiles so balances never mix with the signed-in operator.
