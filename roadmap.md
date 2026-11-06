@@ -1,2 +1,2 @@
-- [ ] Add manifest-only home-screen installation metadata and ledger icons.
-- [ ] Verify installation button lifecycle and mobile layout.
+- [x] Add manifest-only home-screen installation metadata and ledger icons.
+- [x] Verify installation button lifecycle and mobile layout (seven tests passed; browser event flow checked at desktop and phone sizes).
