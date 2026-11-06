@@ -57,13 +57,13 @@ export function StatementImport({ knownTrxIds, onImported }: { knownTrxIds: Set<
   return (
     <div className="mb-6 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
       <div><p className="font-semibold">Import bKash statement</p><p className="mt-1 text-xs text-muted-foreground">Upload statement screenshots or the PDF. Your balance updates to the latest row. Owners can be added later.</p></div>
-      <label className="flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-background p-4 text-center">
-        <FileText className="size-5 text-primary" />
+      <label className="flex min-h-32 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input bg-background p-4 text-center">
+        <FileText className="size-6 text-primary" />
         <span className="font-medium">{files.length ? `${files.length} file(s) selected` : "Choose screenshots or PDF"}</span>
         <span className="text-xs text-muted-foreground">JPG, PNG, WebP or PDF · up to 10 MB each</span>
-        <input type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" className="sr-only" aria-label="Upload bKash statement" onChange={(ev) => { setFiles(Array.from(ev.target.files ?? [])); setEntries([]); ev.target.value = ""; }} />
+        <input type="file" multiple accept="image/*,application/pdf" className="sr-only" aria-label="Upload bKash statement" onChange={(ev) => { setFiles(Array.from(ev.target.files ?? [])); setEntries([]); ev.target.value = ""; }} />
       </label>
-      <Button type="button" onClick={() => void read()} disabled={!files.length || busy} className="h-11 w-full">{busy && !entries.length ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Read statement</Button>
+      <Button type="button" onClick={() => void read()} disabled={!files.length || busy} className="h-[52px] w-full">{busy && !entries.length ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}Read statement</Button>
       {error && <p className="text-sm text-destructive">{error}</p>}
       {entries.length > 0 && <>
         {latest?.bkashBalance != null && <div className="rounded-lg bg-primary p-4 text-primary-foreground"><p className="text-xs opacity-80">Current balance from statement</p><p className="text-2xl font-bold">{money(latest.bkashBalance)}</p><p className="text-xs opacity-80">as of {when(latest.transactionTime)}</p></div>}
@@ -77,7 +77,7 @@ export function StatementImport({ knownTrxIds, onImported }: { knownTrxIds: Set<
             </li>;
           })}
         </ul>
-        <Button type="button" onClick={() => void doImport()} disabled={!fresh.length || busy} className="h-11 w-full">{busy ? <LoaderCircle className="size-4 animate-spin" /> : null}Save {fresh.length} new transactions</Button>
+        <Button type="button" onClick={() => void doImport()} disabled={!fresh.length || busy} className="h-[52px] w-full">{busy ? <LoaderCircle className="size-4 animate-spin" /> : null}Save {fresh.length} new transactions</Button>
       </>}
     </div>
   );

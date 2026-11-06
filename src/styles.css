@@ -144,11 +144,47 @@
     border-color: var(--color-border);
   }
 
+  html,
+  body {
+    overscroll-behavior-y: none;
+    touch-action: pan-y;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
     font-family: ui-sans-serif, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Native Android feel: no text selection or zoom on UI chrome */
+  button,
+  [role="button"],
+  nav,
+  label,
+  select {
+    user-select: none;
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled) {
+    transition:
+      transform 120ms ease,
+      background-color 150ms ease,
+      border-color 150ms ease;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  /* 16px minimum on fields kills Android Chrome auto-zoom on focus */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 
