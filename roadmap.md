@@ -1,4 +1,2 @@
-- [ ] Build mobile-first bKash Ledger screens for dashboard, capture, clients, and history.
-- [ ] Add authenticated owner/client and transaction CRUD, including safe split allocations.
-- [ ] Add Bengali/English SMS parsing and private image receipt extraction/review.
-- [ ] Verify parser rules, Cloud data policies, preview flow, and generated page metadata.
+- [ ] Add manifest-only home-screen installation metadata and ledger icons.
+- [ ] Verify installation button lifecycle and mobile layout.

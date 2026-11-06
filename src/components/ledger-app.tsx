@@ -35,6 +35,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { StatementImport } from "@/components/statement-import";
+import { InstallApp } from "@/components/install-app";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { addClient, assignTransaction, createTransaction, getLedger } from "@/lib/ledger.functions";
@@ -561,6 +562,7 @@ export function LedgerApp() {
     return (
       <main className="auth-page min-h-screen bg-background px-5 py-10">
         <div className="mx-auto flex min-h-[calc(100vh-5rem)] max-w-md flex-col justify-center">
+          <div className="flex justify-end"><InstallApp /></div>
           <div className="mb-10">
             <div className="mb-5 grid size-14 place-items-center rounded-2xl bg-secondary text-primary"><Wallet className="size-7" /></div>
             <p className="text-sm font-semibold text-primary">MONEY, ACCOUNTED FOR.</p>
@@ -661,6 +663,7 @@ export function LedgerApp() {
             <div className="min-w-0"><p className="truncate text-base font-bold">bKash Ledger</p><p className="truncate text-xs text-muted-foreground">Custodial money manager</p></div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <InstallApp />
             <span className="hidden max-w-40 truncate text-xs text-muted-foreground sm:inline">{user.email}</span>
             <Button type="button" variant="ghost" size="icon" aria-label="Sign out" title="Sign out" onClick={() => void signOut()} className="size-11"><LogOut className="size-4" /></Button>
           </div>
