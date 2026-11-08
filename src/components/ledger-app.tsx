@@ -133,6 +133,8 @@ export function LedgerApp() {
   const [receiptPreview, setReceiptPreview] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  const [detectedSms, setDetectedSms] = useState<{ raw: string; parsed: NonNullable<ReturnType<typeof parseBkashSms>> } | null>(null);
+  const dismissedTrxRef = useRef<Set<string>>(new Set());
   const [type, setType] = useState<LedgerTransactionType>("received");
   const [amount, setAmount] = useState("");
   const [fee, setFee] = useState("0");
@@ -318,6 +320,47 @@ export function LedgerApp() {
       setFormError("Tap the message box and paste the bKash SMS.");
     }
   };
+
+  const importFromText = (text: string) => {
+    const parsed = parseBkashSms(text);
+    resetCapture();
+    setCaptureMode("sms");
+    setScreen("capture");
+    setSms(text);
+    if (!parsed) { setFormError("I couldn’t recognize this SMS. You can fill in the details manually."); return; }
+    applyParsed({ ...parsed, senderPhone: parsed.type === "received" ? parsed.rawPhoneNumber : null, recipientPhone: parsed.type === "received" ? null : parsed.rawPhoneNumber, reference: null, rawText: text });
+  };
+
+  const quickPaste = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text?.trim()) { toast.error("Your clipboard is empty. Copy a bKash SMS first."); return; }
+      setDetectedSms(null);
+      importFromText(text);
+    } catch {
+      resetCapture(); setCaptureMode("sms"); setScreen("capture");
+      setFormError("Tap the message box and paste the bKash SMS.");
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    const check = async () => {
+      if (document.visibilityState !== "visible" || !navigator.clipboard?.readText) return;
+      try {
+        const text = await navigator.clipboard.readText();
+        const parsed = text ? parseBkashSms(text) : null;
+        if (!parsed || !parsed.trxId || parsed.amount === null) return;
+        if (dismissedTrxRef.current.has(parsed.trxId)) return;
+        if (ledger.transactions.some((row) => row.trx_id === parsed.trxId)) return;
+        setDetectedSms((current) => (current?.parsed.trxId === parsed.trxId ? current : { raw: text, parsed }));
+      } catch { /* clipboard blocked without a tap; Paste SMS button covers it */ }
+    };
+    void check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => { document.removeEventListener("visibilitychange", check); window.removeEventListener("focus", check); };
+  }, [user, ledger.transactions]);
 
   const parseCurrentSms = () => {
     const parsed = parseBkashSms(sms);
@@ -674,8 +717,14 @@ export function LedgerApp() {
         {screen === "home" && <>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-4">
             <div className="min-w-0"><p className="text-xs font-semibold uppercase text-primary">YOUR LEDGER</p><h1 className="mt-1 truncate text-2xl font-bold">Money, accounted for.</h1><p className="mt-1 text-sm text-muted-foreground">A clear picture of what’s in your bKash account.</p></div>
-            <Button type="button" onClick={() => { resetCapture(); setScreen("capture"); }} className="h-12 shrink-0 rounded-lg px-4"><Plus className="size-4" /><span className="hidden sm:inline">Add transaction</span><span className="sm:hidden">Add</span></Button>
+            <div className="flex shrink-0 gap-2"><Button type="button" variant="outline" onClick={() => void quickPaste()} className="h-12 rounded-lg px-3"><Clipboard className="size-4" /><span className="hidden sm:inline">Paste SMS</span><span className="sm:hidden">Paste</span></Button><Button type="button" onClick={() => { resetCapture(); setScreen("capture"); }} className="h-12 rounded-lg px-4"><Plus className="size-4" /><span className="hidden sm:inline">Add transaction</span><span className="sm:hidden">Add</span></Button></div>
           </div>
+          {detectedSms && <div role="status" className="mt-4 flex items-start gap-3 rounded-xl border border-primary/40 bg-secondary p-3 animate-in fade-in slide-in-from-top-2">
+            <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
+            <div className="min-w-0 flex-1"><p className="font-semibold">bKash SMS copied</p><p className="truncate text-sm text-muted-foreground">{detectedSms.parsed.type.replace(/_/g, " ")} ৳{detectedSms.parsed.amount?.toLocaleString("en-IN")}{detectedSms.parsed.rawPhoneNumber ? ` · ${detectedSms.parsed.rawPhoneNumber}` : ""}</p><p className="truncate font-mono text-xs text-muted-foreground">TrxID {detectedSms.parsed.trxId}</p></div>
+            <Button type="button" size="sm" onClick={() => { const raw = detectedSms.raw; setDetectedSms(null); importFromText(raw); }} className="h-10 shrink-0">Import</Button>
+            <Button type="button" variant="ghost" size="icon" aria-label="Dismiss copied SMS" onClick={() => { dismissedTrxRef.current.add(detectedSms.parsed.trxId); setDetectedSms(null); }} className="size-10 shrink-0"><X className="size-4" /></Button>
+          </div>}
 
           <section aria-label="Ledger balances" className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="balance-card balance-card-primary rounded-xl bg-primary p-5 text-primary-foreground sm:col-span-2 lg:col-span-1"><div className="flex items-center justify-between gap-3"><p className="text-sm font-medium text-primary-foreground/80">Total in bKash</p><Wallet className="size-5 shrink-0" /></div><p className="mt-4 text-3xl font-bold">{shortMoney(accountBalance)}</p><p className="mt-2 text-xs text-primary-foreground/75">{ledger.transactions.some((row) => row.bkash_balance !== null) ? "Last balance recorded" : "Calculated from saved transactions"}</p></div>
