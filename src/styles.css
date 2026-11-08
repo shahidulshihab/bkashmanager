@@ -144,12 +144,15 @@
     border-color: var(--color-border);
   }
 
+  /* Let the page scroll normally. Only clip sideways overflow; never restrict
+     touch gestures or make body its own scroll box (breaks Android swiping). */
   html,
   body {
-    overscroll-behavior-y: none;
-    touch-action: pan-y;
     -webkit-tap-highlight-color: transparent;
-    overflow-x: hidden;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   body {
