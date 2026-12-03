@@ -1,2 +1,4 @@
 - [x] Add manifest-only home-screen installation metadata and ledger icons.
 - [x] Verify installation button lifecycle and mobile layout (seven tests passed; browser event flow checked at desktop and phone sizes).
+- [ ] Add protected, user-scoped remote agent tools with OAuth consent and safe sign-in return handling.
+- [ ] Add browser-local agent tools for the signed-in ledger screen and verify the integration catalog.
