@@ -19,6 +19,14 @@ export type ReceiptDraft = {
   rawText: string | null;
 };
 
+export type OcrWordBox = {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
+
 const MONTH_MAP: Record<string, number> = {
   jan: 1,
   january: 1,
@@ -136,13 +144,20 @@ function cleanPhone(raw: string): string {
   return compact;
 }
 
+function parseReceiptMoney(value: string): number | null {
+  const cleaned = normalizeDigits(value)
+    .replace(/[,\s৳$]/g, "")
+    .replace(/^Tk\.?/i, "");
+  return parseMoney(cleaned);
+}
+
 function matchLabeledMoney(text: string, labelPattern: string): number | null {
   const regex = new RegExp(
-    `(?:${labelPattern})\\s*[:：\\-]?\\s*(?:tk\\.?|৳|bdt)?\\s*([\\d,]+(?:\\.\\d{1,2})?)`,
+    `(?:${labelPattern})\\s*[:：-]?\\s*(?:tk\\.?|৳|\\$|bdt)?\\s*([\\d,]+(?:\\.\\d{1,2})?)`,
     "i",
   );
   const match = text.match(regex);
-  return match?.[1] ? parseMoney(match[1]) : null;
+  return match?.[1] ? parseReceiptMoney(match[1]) : null;
 }
 
 function detectReceiptType(text: string): LedgerTransactionType | null {
@@ -165,7 +180,7 @@ function detectReceiptType(text: string): LedgerTransactionType | null {
 
 function extractLabeledPhone(text: string, labelPattern: string): string | null {
   const regex = new RegExp(
-    `(?:${labelPattern})\\s*[:：\\-]?\\s*((?:\\+?88\\s*)?01[\\d*xX\\s-]{7,14})`,
+    `(?:${labelPattern})\\s*[:：-]?\\s*((?:\\+?88\\s*)?01[\\d*xX\\s-]{7,14})`,
     "i",
   );
   const match = text.match(regex);
@@ -174,10 +189,79 @@ function extractLabeledPhone(text: string, labelPattern: string): string | null 
   return cleaned.length >= 9 ? cleaned : null;
 }
 
+function extractStandaloneTrxId(text: string): string | null {
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    // Skip phone lines and time lines
+    const tokens = line.match(/\b[A-Z0-9]{8,14}\b/g) ?? [];
+    for (const token of tokens) {
+      if (/^01\d{9}$/.test(token)) continue;
+      if (/^\d+$/.test(token)) continue;
+      if (/[A-Z]/.test(token)) return token;
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalize two-column bKash confirmation OCR lines into single-column "Label: Value" lines
+ * when both labels appear on one line and both values appear on the next line.
+ */
+function unfoldTwoColumnLines(text: string): string {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const out: string[] = [];
+
+  const isAmountHeader = (l: string) =>
+    /(?:সর্বমোট|পরিমাণ|total|amount)/i.test(l) &&
+    /(?:নতুন\s*ব্যালেন্স|ব্যালেন্স|new\s*balance|balance|চার্জ|charge|fee)/i.test(l);
+  const isTimeTrxHeader = (l: string) =>
+    /(?:সময়|সময়|time|date)/i.test(l) &&
+    /(?:ট্রানজেকশন\s*আইডি|transaction\s*id|trx\s*id|trxid)/i.test(l);
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const next = lines[i + 1] ?? "";
+
+    if (isTimeTrxHeader(line) && next) {
+      const timeMatch = next.match(
+        /(\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm)?)/i,
+      );
+      const trxMatch = next
+        .match(/\b([A-Z0-9]{7,16})\b/g)
+        ?.find((t) => /[A-Z]/.test(t) && !/^(?:am|pm)$/i.test(t));
+      if (timeMatch?.[1]) out.push(`সময়: ${timeMatch[1]}`);
+      if (trxMatch) out.push(`ট্রানজেকশন আইডি: ${trxMatch}`);
+      if (timeMatch || trxMatch) {
+        i++;
+        continue;
+      }
+    }
+
+    if (isAmountHeader(line) && next) {
+      const nums = Array.from(
+        next.matchAll(/(?:৳|\$|Tk\.?)?\s*([\d,]+(?:\.\d{1,2})?)/gi),
+        (m) => m[1] ?? "",
+      ).filter(Boolean);
+      if (nums.length >= 2) {
+        const leftLabel = /(?:পরিমাণ|amount)/i.test(line) ? "পরিমাণ" : "সর্বমোট";
+        const rightLabel = /(?:ব্যালেন্স|balance)/i.test(line) ? "নতুন ব্যালেন্স" : "চার্জ";
+        out.push(`${leftLabel}: ৳${nums[0]}`);
+        out.push(`${rightLabel}: ৳${nums[1]}`);
+        i++;
+        continue;
+      }
+    }
+
+    out.push(line);
+  }
+
+  return out.join("\n");
+}
+
 /** Extract structured bKash receipt fields from raw OCR text (English or Bengali). */
 export function parseBkashReceiptText(rawText: string): ReceiptDraft | null {
   const normalized = normalizeDigits(rawText).replace(/\u00a0/g, " ");
-  const trimmed = normalized.trim();
+  const trimmed = unfoldTwoColumnLines(normalized).trim();
   if (!trimmed) return null;
 
   const smsFallback = parseBkashSms(trimmed);
@@ -187,7 +271,12 @@ export function parseBkashReceiptText(rawText: string): ReceiptDraft | null {
   const totalAmount = matchLabeledMoney(trimmed, "সর্বমোট|total");
 
   let fee = matchLabeledMoney(trimmed, "চার্জ|ফি|charge|fee");
-  if (fee === null && /(?:চার্জ|charge|fee)\s*[:：-]?\s*(?:ফ্রি|free)\b/i.test(trimmed)) {
+  if (
+    fee === null &&
+    /(?:চার্জ\s*প্রযোজ্য\s*নয়|চার্জ\s*প্রযোজ্য\s*নয়|(?:চার্জ|charge|fee)\s*[:：-]?\s*(?:ফ্রি|free|no\s*charge|0))/i.test(
+      trimmed,
+    )
+  ) {
     fee = 0;
   }
   if (fee === null && smsFallback) {
@@ -207,8 +296,8 @@ export function parseBkashReceiptText(rawText: string): ReceiptDraft | null {
           .split(/\r?\n/)
           .filter((line) => !/ব্যালেন্স|balance|চার্জ|charge|fee|ফি/i.test(line))
           .join("\n");
-        const m = stripped.match(/(?:tk\.?|৳)\s*([\d,]+(?:\.\d{1,2})?)/i);
-        return m?.[1] ? parseMoney(m[1]) : null;
+        const m = stripped.match(/(?:tk\.?|৳|\$)\s*([\d,]+(?:\.\d{1,2})?)/i);
+        return m?.[1] ? parseReceiptMoney(m[1]) : null;
       })();
   }
 
@@ -220,7 +309,18 @@ export function parseBkashReceiptText(rawText: string): ReceiptDraft | null {
   const trxMatch = trimmed.match(
     /(?:ট্রানজেকশন\s*আইডি|transaction\s*id|trx\s*id|trxid)\s*[:：#-]?\s*([A-Z0-9]{5,20})/i,
   );
-  const trxId = (trxMatch?.[1] ?? smsFallback?.trxId ?? "").trim().toUpperCase() || null;
+  const rawTrxCandidate = trxMatch?.[1]?.trim().toUpperCase() ?? "";
+  const validLabeledTrx =
+    rawTrxCandidate && /[A-Z]/.test(rawTrxCandidate) && !/^\d{1,2}$/.test(rawTrxCandidate)
+      ? rawTrxCandidate
+      : "";
+  const trxId =
+    (
+      validLabeledTrx ||
+      smsFallback?.trxId ||
+      extractStandaloneTrxId(trimmed) ||
+      ""
+    ).toUpperCase() || null;
 
   const senderPhone = extractLabeledPhone(trimmed, "প্রেরক|sender|from");
   const recipientPhone = extractLabeledPhone(
@@ -270,4 +370,147 @@ export function parseBkashReceiptText(rawText: string): ReceiptDraft | null {
     reference,
     rawText: rawText.trim().slice(0, 5000) || null,
   };
+}
+
+function boxOverlapArea(a: OcrWordBox, b: OcrWordBox): number {
+  const xOverlap = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0));
+  const yOverlap = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+  return xOverlap * yOverlap;
+}
+
+function resolveWordText(word: OcrWordBox, engWords: OcrWordBox[]): string {
+  if (!engWords.length) return word.text;
+  // Keep Bengali-only labels untouched; refine ASCII numbers, currency, times, and TrxIDs using eng pass
+  const hasBengaliLetters = /[\u0980-\u09E5\u09F0-\u09FF]/.test(word.text);
+  const hasBengaliDigits = /[০-৯]/.test(word.text);
+  if (hasBengaliLetters) return word.text;
+
+  const overlapping = engWords.filter((e) => {
+    const area = boxOverlapArea(word, e);
+    const minArea = Math.min(
+      Math.max(1, (word.x1 - word.x0) * (word.y1 - word.y0)),
+      Math.max(1, (e.x1 - e.x0) * (e.y1 - e.y0)),
+    );
+    return area / minArea > 0.35;
+  });
+
+  if (!overlapping.length) return word.text;
+  const engJoined = overlapping
+    .sort((a, b) => a.x0 - b.x0)
+    .map((e) => e.text)
+    .join(" ")
+    .trim();
+
+  if (!engJoined) return word.text;
+  // Prefer eng pass when it avoids Bengali-model misreads of '৳' as '5'/'৮' or improves numeric/ID tokens
+  if (!hasBengaliDigits && (/[\d.,:$]/.test(engJoined) || /^[A-Z0-9]{6,16}$/i.test(engJoined))) {
+    return engJoined;
+  }
+  return word.text;
+}
+
+function groupWordsIntoRows(words: OcrWordBox[]): OcrWordBox[][] {
+  if (!words.length) return [];
+  const heights = words.map((w) => Math.max(8, w.y1 - w.y0)).sort((a, b) => a - b);
+  const medianHeight = heights[Math.floor(heights.length / 2)] ?? 14;
+  const yTolerance = Math.max(8, medianHeight * 0.7);
+
+  const sorted = [...words].sort((a, b) => (a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2 || a.x0 - b.x0);
+  const rows: Array<{ yMid: number; words: OcrWordBox[] }> = [];
+
+  for (const word of sorted) {
+    const yMid = (word.y0 + word.y1) / 2;
+    const match = rows.find((r) => Math.abs(r.yMid - yMid) <= yTolerance);
+    if (match) {
+      match.words.push(word);
+    } else {
+      rows.push({ yMid, words: [word] });
+    }
+  }
+
+  return rows.map((r) => r.words.sort((a, b) => a.x0 - b.x0));
+}
+
+/**
+ * Reconstruct clean single-column text from 2-column bKash receipt bounding boxes,
+ * refining numeric/TrxID cells with the English OCR pass so `৳` isn't misread as `5` or `৮`.
+ */
+export function buildColumnAwareReceiptText(
+  benEngWords: OcrWordBox[],
+  engWords: OcrWordBox[] = [],
+  imageWidth?: number,
+): string {
+  const maxRight = benEngWords.reduce((m, w) => Math.max(m, w.x1), 0);
+  const minLeft = benEngWords.reduce((m, w) => Math.min(m, w.x0), maxRight);
+  const spanWidth = imageWidth ?? maxRight + minLeft;
+  const midX = spanWidth * 0.5;
+  const gapThreshold = spanWidth * 0.08;
+
+  const rows = groupWordsIntoRows(benEngWords);
+  const fullHeaderLines: string[] = [];
+  const leftColumnLines: string[] = [];
+  const rightColumnLines: string[] = [];
+
+  for (const row of rows) {
+    // Check if this row has a wide gap separating left and right columns
+    let splitIdx = -1;
+    for (let i = 0; i < row.length - 1; i++) {
+      const curr = row[i]!;
+      const next = row[i + 1]!;
+      if (next.x0 - curr.x1 >= gapThreshold && curr.x1 < midX * 1.05 && next.x0 > midX * 0.85) {
+        splitIdx = i + 1;
+        break;
+      }
+    }
+
+    if (splitIdx !== -1) {
+      const leftText = row
+        .slice(0, splitIdx)
+        .map((w) => resolveWordText(w, engWords))
+        .join(" ")
+        .trim();
+      const rightText = row
+        .slice(splitIdx)
+        .map((w) => resolveWordText(w, engWords))
+        .join(" ")
+        .trim();
+      if (leftText) leftColumnLines.push(leftText);
+      if (rightText) rightColumnLines.push(rightText);
+    } else if (leftColumnLines.length > 0 || rightColumnLines.length > 0) {
+      // Single-column line inside the 2-column section (e.g., "+ চার্জ প্রযোজ্য নয়" or bottom footer)
+      const lineText = row
+        .map((w) => resolveWordText(w, engWords))
+        .join(" ")
+        .trim();
+      if (!lineText) continue;
+      const firstX = row[0]?.x0 ?? 0;
+      const lastX = row[row.length - 1]?.x1 ?? 0;
+      if (lastX < midX * 1.05) {
+        leftColumnLines.push(lineText);
+      } else if (firstX >= midX * 0.85) {
+        rightColumnLines.push(lineText);
+      } else {
+        fullHeaderLines.push(lineText);
+      }
+    } else {
+      const lineText = row
+        .map((w) => resolveWordText(w, engWords))
+        .join(" ")
+        .trim();
+      if (lineText) fullHeaderLines.push(lineText);
+    }
+  }
+
+  return [...fullHeaderLines, ...leftColumnLines, ...rightColumnLines].join("\n");
+}
+
+/** Parse structured bKash receipt fields using bounding-box columns from dual-pass OCR. */
+export function extractReceiptFromWordBoxes(
+  benEngWords: OcrWordBox[],
+  engWords: OcrWordBox[] = [],
+  imageWidth?: number,
+): ReceiptDraft | null {
+  if (!benEngWords.length) return null;
+  const reconstructed = buildColumnAwareReceiptText(benEngWords, engWords, imageWidth);
+  return parseBkashReceiptText(reconstructed);
 }
