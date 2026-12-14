@@ -40,25 +40,14 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { addClient, assignTransaction, createTransaction, getLedger } from "@/lib/ledger.functions";
 import { nextBalance, isDuplicateTransactionError, parseBkashSms, parseMoney, type LedgerTransactionType } from "@/lib/ledger-parser";
+import { readReceiptImage } from "@/lib/client-ocr";
+import type { ReceiptDraft } from "@/lib/receipt-ocr";
 import type { Tables } from "@/integrations/supabase/types";
 
 type ClientRow = Tables<"clients">;
 type TransactionRow = Tables<"transactions">;
 type AllocationRow = Tables<"transaction_allocations">;
 type OwnerSplit = { key: string; clientId: string; isPersonal: boolean; amount: string };
-type ReceiptDraft = {
-  type: LedgerTransactionType | null;
-  amount: number | null;
-  fee: number | null;
-  bkashBalance: number | null;
-  trxId: string | null;
-  rawPhoneNumber: string | null;
-  senderPhone: string | null;
-  recipientPhone: string | null;
-  transactionTime: string | null;
-  reference: string | null;
-  rawText: string | null;
-};
 type SessionUser = { id: string; email?: string | undefined };
 type LedgerData = { clients: ClientRow[]; transactions: TransactionRow[]; allocations: AllocationRow[] };
 type Screen = "home" | "capture" | "clients" | "history";
@@ -132,6 +121,7 @@ export function LedgerApp() {
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<number | null>(null);
   const [formError, setFormError] = useState("");
   const [detectedSms, setDetectedSms] = useState<{ raw: string; parsed: NonNullable<ReturnType<typeof parseBkashSms>> } | null>(null);
   const dismissedTrxRef = useRef<Set<string>>(new Set());
@@ -384,22 +374,19 @@ export function LedgerApp() {
       return;
     }
     setOcrBusy(true);
+    setOcrProgress(0);
     setFormError("");
     try {
-      const sessionResult = await supabase.auth.getSession();
-      const token = sessionResult.data.session?.access_token;
-      if (!token) throw new Error("Please sign in again before reading a receipt.");
-      const body = new FormData();
-      body.set("image", receiptFile);
-      const response = await fetch("/api/receipt-ocr", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body });
-      const payload = (await response.json()) as { error?: string; fields?: ReceiptDraft };
-      if (!response.ok) throw new Error(payload.error ?? "Could not read this receipt. Enter the details manually.");
-      if (!payload.fields) throw new Error("No clear transaction details were found. Enter them manually.");
-      applyParsed(payload.fields);
+      const extracted = await readReceiptImage(receiptFile, (pct) => setOcrProgress(pct));
+      if (!extracted) {
+        throw new Error("No clear transaction details were found. Enter them manually.");
+      }
+      applyParsed(extracted);
     } catch (error) {
       setFormError(errorCopy(error));
     } finally {
       setOcrBusy(false);
+      setOcrProgress(null);
     }
   };
 
@@ -768,7 +755,7 @@ export function LedgerApp() {
               </div>
             </div>
             {receiptFile && <div className="flex min-h-11 items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate">{receiptFile.name}</span><Button type="button" variant="ghost" size="icon" aria-label="Remove image" onClick={() => setReceiptFile(null)} className="size-10 shrink-0"><X className="size-4" /></Button></div>}
-            <Button type="button" variant="secondary" onClick={() => void readReceipt()} disabled={!receiptFile || ocrBusy} className="h-[52px] w-full">{ocrBusy ? <><LoaderCircle className="size-4 animate-spin" />Reading receipt…</> : <><Sparkles className="size-4" />Read receipt</>}</Button>
+            <Button type="button" variant="secondary" onClick={() => void readReceipt()} disabled={!receiptFile || ocrBusy} className="h-[52px] w-full">{ocrBusy ? <><LoaderCircle className="size-4 animate-spin" />{ocrProgress !== null && ocrProgress > 0 ? `Reading receipt… ${ocrProgress}%` : "Reading receipt…"}</> : <><Sparkles className="size-4" />Read receipt</>}</Button>
           </div>}
           <div className="mb-4 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 shrink-0 text-success" />Confirm every parsed value before saving; your original message stays with the transaction.</div>
           {transactionForm}
